@@ -1,4 +1,4 @@
-i# Day 15: Approval gate and Gmail dispatch (FR-15, FR-16, FR-17, NFR-07)
+# Day 15: Approval gate and Gmail dispatch (FR-15, FR-16, FR-17, NFR-07)
 
 Workflow: `workflows/openlead-dispatch.json` (separate, manual trigger).
 
