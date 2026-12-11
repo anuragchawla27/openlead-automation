@@ -73,8 +73,22 @@ const ALLOWED_EMAIL = new Set(['VALID', 'SYNTAX_VALID', 'INVALID_SYNTAX', 'NO_MX
 // ---------- Load ----------
 const master = loadTab('Master_Approved');
 const review = loadTab('Review_Queue');
-const quarantine = loadTab('Quarantine');
+const quarantineAll = loadTab('Quarantine');
 const suppression = loadTab('Suppression_List');
+
+// The V1 Quarantine tab also holds talent-track rejections (private individuals' pages).
+// Those are not company records, so skip them by reason code and by personal-site host.
+const TALENT_REASON = /^(NOT_A_JOB_SEEKER|NO_SEEKING_INTENT|SHARED_QUOTE|STALE|NOT_PERSONAL|TALENT)|^role=\d/i;
+const PERSONAL_HOST = /(^|\.)(github\.io|netlify\.app|vercel\.app|pages\.dev|reddit\.com|medium\.com|linkedin\.com|wixsite\.com|notion\.site)$/;
+const skipped = new Map();
+const keptReasons = new Map();
+const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+const quarantine = quarantineAll.filter(r => {
+  const reason = (r.reason || '').trim(), d = dom(r.normalized_domain);
+  const label = (reason.split(/[\s:|=]/)[0] || '(none)');
+  if (TALENT_REASON.test(reason) || PERSONAL_HOST.test(d)) { bump(skipped, label); return false; }
+  bump(keptReasons, label); return true;
+});
 
 const out = [];
 const warn = [];
@@ -198,14 +212,16 @@ for (const r of suppression) {
 if (suppression.length && !nSupp) warn.push('Suppression CSV had rows but no email/domain columns were recognised');
 
 push(`insert into audit_logs (entity_type, action, actor, after_data) values ('import', 'v1_import', 'import-script', ${q(JSON.stringify({
-  master: master.length, review: review.length, quarantine: quarantine.length, suppression: suppression.length,
+  master: master.length, review: review.length, quarantine_imported: quarantine.length, quarantine_skipped: quarantineAll.length - quarantine.length, suppression: suppression.length,
   companies: companies.size, note: 'Talent_Leads and Raw research not imported'
 }))}::jsonb);`);
 push('commit;');
 
 fs.writeFileSync(outFile, out.join('\n') + '\n', 'utf8');
 
-console.log('CSV rows read   : master ' + master.length + ', review ' + review.length + ', quarantine ' + quarantine.length + ', suppression ' + suppression.length);
+console.log('CSV rows read   : master ' + master.length + ', review ' + review.length + ', quarantine ' + quarantineAll.length + ', suppression ' + suppression.length);
+console.log('Quarantine kept : ' + quarantine.length + ' ' + JSON.stringify(Object.fromEntries(keptReasons)));
+console.log('Quarantine skipped (talent track / personal sites): ' + (quarantineAll.length - quarantine.length) + ' ' + JSON.stringify(Object.fromEntries(skipped)));
 console.log('Will create     : campaigns ' + campaigns.size + ', companies ' + companies.size + ', people ' + nPeople + ', claims ' + nClaims + ' (' + nSupported + ' supported)');
 warn.forEach(w => console.log('WARNING: ' + w));
 console.log('Wrote ' + outFile);
